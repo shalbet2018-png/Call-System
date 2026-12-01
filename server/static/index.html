@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call Tracker</title>
+<style>
+  :root{
+    --bg:#f6f7f5; --panel:#fff; --ink:#1c2321; --muted:#6b7570; --line:#e3e6e2;
+    --accent:#0f8a4b; --accent-soft:#e3f3ea; --red:#c0392b; --red-soft:#fbe9e7;
+    --amber:#b7791f; --amber-soft:#fdf3e1; --blue:#2b6cb0; --blue-soft:#e6eff9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+  .top{display:flex;align-items:center;gap:12px;padding:12px 20px}
+  .top h1{font-size:17px;margin:0;font-weight:650}
+  .top .num{color:var(--muted);font-size:13px}
+  .top .sp{flex:1}
+  button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);padding:6px 12px;border-radius:7px;cursor:pointer;color:var(--ink)}
+  button:hover{border-color:#c7ccc8}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .filters{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px;align-items:center}
+  .filters input,.filters select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:#fff}
+  .filters input[type=search]{min-width:240px;flex:1;max-width:360px}
+  .filters label{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:13px}
+  .chip{padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:13px}
+  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;padding:16px 20px 0;max-width:1200px;margin:0 auto}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+  .stat b{display:block;font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+  .stat span{color:var(--muted);font-size:12px}
+  main{max-width:1200px;margin:0 auto;padding:12px 20px 60px}
+  .day{margin:18px 0 6px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;display:flex;gap:8px}
+  .day i{font-style:normal;font-weight:400}
+  .list{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .row{display:grid;grid-template-columns:28px 64px minmax(160px,1.3fr) 90px 80px minmax(140px,2fr) 120px;gap:12px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);cursor:pointer}
+  .row:first-child{border-top:none}
+  .row:hover{background:#fafbf9}
+  .row.sel{background:var(--accent-soft)}
+  .dir{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px}
+  .dir.incoming{background:var(--blue-soft);color:var(--blue)}
+  .dir.outgoing{background:var(--accent-soft);color:var(--accent)}
+  .dir.missed,.dir.rejected{background:var(--red-soft);color:var(--red)}
+  .time{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .who b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .who span{color:var(--muted);font-size:12px}
+  .dur{font-variant-numeric:tabular-nums}
+  .tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:999px;background:#eef0ed;color:#434b47;white-space:nowrap}
+  .tag.missed,.tag.rejected{background:var(--red-soft);color:var(--red)}
+  .tag.in-progress{background:var(--accent-soft);color:var(--accent)}
+  .tag.fu{background:var(--amber-soft);color:var(--amber)}
+  .note{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .flags{text-align:right;display:flex;gap:4px;justify-content:flex-end;align-items:center}
+  .star{color:#d4a017;font-size:15px}
+  .empty{padding:60px 20px;text-align:center;color:var(--muted)}
+  #sentinel{height:40px;display:grid;place-items:center;color:var(--muted);font-size:13px}
+  /* drawer */
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(0,0,0,.06);transform:translateX(100%);transition:transform .2s;z-index:10;display:flex;flex-direction:column}
+  .drawer.open{transform:none}
+  .dhead{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:start}
+  .dhead h2{margin:0;font-size:18px}
+  .dhead p{margin:2px 0 0;color:var(--muted)}
+  .dbody{padding:16px 20px;overflow:auto;flex:1}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:500}
+  .field input,.field select,.field textarea{width:100%;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff}
+  .field textarea{min-height:90px;resize:vertical}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px;margin-bottom:14px;padding:10px 12px;background:var(--bg);border-radius:8px}
+  .facts dt{color:var(--muted)} .facts dd{margin:0}
+  .hist{font-size:13px;border-top:1px solid var(--line);margin-top:6px}
+  .hist div{padding:6px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;cursor:pointer}
+  .hist div:hover{color:var(--accent)}
+  .dfoot{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:space-between;align-items:center}
+  .saved{color:var(--accent);font-size:13px;opacity:0;transition:opacity .3s}
+  .saved.show{opacity:1}
+  dialog{border:1px solid var(--line);border-radius:12px;padding:20px;width:420px;max-width:95vw}
+  dialog::backdrop{background:rgba(0,0,0,.25)}
+  audio{width:100%;margin-bottom:12px}
+  @media (max-width:800px){
+    .row{grid-template-columns:28px 50px 1fr 70px;}
+    .row .note,.row .flags,.row .st{display:none}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>📞 Business Call Tracker</h1><span class="num" id="bizNum"></span>
+    <span class="sp"></span>
+    <button onclick="openSetup()">📱 Connect phone</button>
+    <button onclick="openAdd()">+ Log a call</button>
+    <button onclick="document.getElementById('csvFile').click()">Import CSV</button>
+    <input type="file" id="csvFile" accept=".csv,text/csv" hidden onchange="importCsv(this)">
+    <button class="primary" onclick="exportCsv()">Export</button>
+  </div>
+  <div class="filters">
+    <label>From <input type="date" id="fFrom"></label>
+    <label>To <input type="date" id="fTo"></label>
+    <input type="search" id="fQ" placeholder="Search number, name, company, notes…">
+    <select id="fDir"><option value="">All directions</option><option value="incoming">Incoming</option><option value="outgoing">Outgoing</option></select>
+    <select id="fStatus"><option value="">All outcomes</option><option value="answered">Answered</option><option value="missed">Missed</option><option value="rejected">Rejected</option><option value="voicemail">Voicemail</option></select>
+    <select id="fCat"><option value="">All categories</option></select>
+    <span class="chip on" data-f="work">Work only</span>
+    <span class="chip" data-f="important">★ Important</span>
+    <span class="chip" data-f="followup">Needs follow-up</span>
+    <button onclick="resetFilters()">Reset</button>
+  </div>
+</header>
+
+<section class="stats" id="stats"></section>
+<main>
+  <div id="feed"></div>
+  <div id="sentinel"></div>
+</main>
+
+<aside class="drawer" id="drawer">
+  <div class="dhead">
+    <div><h2 id="dTitle">—</h2><p id="dSub"></p></div>
+    <button onclick="closeDrawer()">✕</button>
+  </div>
+  <div class="dbody" id="dBody"></div>
+  <div class="dfoot">
+    <button onclick="deleteCall()" style="color:var(--red)">Delete</button>
+    <span class="saved" id="saved">Saved ✓</span>
+    <button class="primary" onclick="saveCall()">Save</button>
+  </div>
+</aside>
+
+<dialog id="setupDlg">
+  <h3 style="margin-top:0">Connect the business phone</h3>
+  <p style="color:var(--muted);margin-top:0">Install the <b>Call System</b> Android app on the phone with the Safaricom SIM, then enter:</p>
+  <div class="field"><label>Server address (phone on the office Wi-Fi)</label><div id="sAddr"></div></div>
+  <div class="field" id="sPubWrap"><label>Server address (from anywhere)</label><div id="sPub"></div></div>
+  <div class="field"><label>Sync key</label><div id="sKey"></div></div>
+  <p style="color:var(--muted);font-size:13px">Keep the key private: anyone with it can add calls to this system.</p>
+  <div style="text-align:right"><button onclick="setupDlg.close()">Close</button></div>
+</dialog>
+
+<dialog id="addDlg">
+  <h3 style="margin-top:0">Log a call manually</h3>
+  <div class="field"><label>Phone number</label><input id="aNum" placeholder="0712 345 678"></div>
+  <div class="two">
+    <div class="field"><label>Date &amp; time</label><input id="aTime" type="datetime-local"></div>
+    <div class="field"><label>Duration (min)</label><input id="aDur" type="number" min="0" value="0"></div>
+  </div>
+  <div class="two">
+    <div class="field"><label>Direction</label><select id="aDir"><option value="incoming">Incoming</option><option value="outgoing">Outgoing</option></select></div>
+    <div class="field"><label>Outcome</label><select id="aStatus"><option value="answered">Answered</option><option value="missed">Missed</option></select></div>
+  </div>
+  <div class="field"><label>Summary</label><input id="aSum"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button onclick="addDlg.close()">Cancel</button><button class="primary" onclick="submitAdd()">Add</button>
+  </div>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const PAGE = 50;
+let offset = 0, loading = false, done = false, lastDay = null, current = null, CATS = [];
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDur = s => { s = +s||0; if(!s) return '—'; const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${String(x).padStart(2,'0')}s` : `${x}s`; };
+const fmtNum = n => n.replace(/^\+254(\d{3})(\d{3})(\d{3})$/, '0$1 $2 $3');
+const dayLabel = iso => { const d = new Date(iso.slice(0,10)+'T00:00'); const t = new Date(); t.setHours(0,0,0,0);
+  const diff = Math.round((t-d)/864e5);
+  const base = d.toLocaleDateString(undefined,{weekday:'long', day:'numeric', month:'long', year:'numeric'});
+  return diff===0 ? ['Today', base] : diff===1 ? ['Yesterday', base] : [base, '']; };
+
+function params(extra = {}) {
+  const p = new URLSearchParams();
+  const v = { from: $('#fFrom').value, to: $('#fTo').value, q: $('#fQ').value, direction: $('#fDir').value,
+              status: $('#fStatus').value, category: $('#fCat').value };
+  document.querySelectorAll('.chip').forEach(c => { if (c.classList.contains('on')) v[c.dataset.f] = '1'; });
+  Object.entries({...v, ...extra}).forEach(([k, x]) => x !== '' && x != null && p.set(k, x));
+  return p;
+}
+
+async function loadStats() {
+  const s = await (await fetch('/api/stats?' + params())).json();
+  const h = Math.floor(s.talk_sec/3600), m = Math.floor(s.talk_sec%3600/60);
+  const tiles = [['Total calls', s.total], ['Incoming', s.incoming], ['Outgoing', s.outgoing],
+    ['Missed', s.missed], ['Unique callers', s.callers], ['Talk time', `${h}h ${m}m`],
+    ['Important', s.important], ['Open follow-ups', s.followups]];
+  $('#stats').innerHTML = tiles.map(([l, v]) => `<div class="stat"><b>${v ?? 0}</b><span>${l}</span></div>`).join('');
+}
+
+function rowHtml(c) {
+  const dirCls = c.status === 'missed' || c.status === 'rejected' ? c.status : c.direction;
+  const icon = c.status === 'missed' ? '✕' : c.direction === 'incoming' ? '↙' : '↗';
+  const name = c.contact_name || fmtNum(c.phone_number);
+  const sub = c.contact_name ? fmtNum(c.phone_number) + (c.contact_company ? ' · ' + c.contact_company : '') : (c.contact_company || 'Unknown contact');
+  const overdue = c.follow_up && !c.follow_up_done;
+  return `<div class="row" data-id="${c.id}" onclick="openCall(${c.id})">
+    <div class="dir ${dirCls}" title="${c.direction}">${icon}</div>
+    <div class="time">${c.started_at.slice(11,16)}</div>
+    <div class="who"><b>${esc(name)}</b><span>${esc(sub)}</span></div>
+    <div class="dur">${fmtDur(c.duration_sec)}</div>
+    <div class="st"><span class="tag ${c.status}">${c.status}</span></div>
+    <div class="note">${c.category !== 'Uncategorised' ? `<span class="tag">${esc(c.category)}</span> ` : ''}${esc(c.summary || c.notes)}</div>
+    <div class="flags">${overdue ? `<span class="tag fu">↻ ${c.follow_up.slice(5)}</span>` : ''}${c.recording_url ? '🎙' : ''}${c.important ? '<span class="star">★</span>' : ''}</div>
+  </div>`;
+}
+
+async function loadMore() {
+  if (loading || done) return;
+  loading = true; $('#sentinel').textContent = 'Loading…';
+  const r = await (await fetch('/api/calls?' + params({ limit: PAGE, offset }))).json();
+  const feed = $('#feed');
+  if (offset === 0 && !r.calls.length) feed.innerHTML = '<div class="empty">No calls match these filters yet.</div>';
+  for (const c of r.calls) {
+    const day = c.started_at.slice(0, 10);
+    if (day !== lastDay) {
+      lastDay = day; const [a, b] = dayLabel(c.started_at);
+      feed.insertAdjacentHTML('beforeend', `<div class="day">${a} <i>${b}</i></div><div class="list" data-day="${day}"></div>`);
+    }
+    feed.lastElementChild.insertAdjacentHTML('beforeend', rowHtml(c));
+  }
+  offset += r.calls.length;
+  done = offset >= r.total;
+  $('#sentinel').textContent = done ? (r.total ? `${r.total} calls · end of list` : '') : '';
+  loading = false;
+}
+
+function refresh() {
+  offset = 0; done = false; lastDay = null; $('#feed').innerHTML = '';
+  loadStats(); loadMore();
+}
+
+new IntersectionObserver(e => e[0].isIntersecting && loadMore(), { rootMargin: '400px' }).observe($('#sentinel'));
+
+let t; const debounced = () => { clearTimeout(t); t = setTimeout(refresh, 250); };
+['#fFrom', '#fTo', '#fDir', '#fStatus', '#fCat'].forEach(s => $(s).addEventListener('change', refresh));
+$('#fQ').addEventListener('input', debounced);
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => { c.classList.toggle('on'); refresh(); });
+function resetFilters() {
+  ['#fFrom', '#fTo', '#fQ', '#fDir', '#fStatus', '#fCat'].forEach(s => $(s).value = '');
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'work'));
+  refresh();
+}
+
+/* ---------- drawer ---------- */
+async function openCall(id) {
+  const c = await (await fetch('/api/calls/' + id)).json();
+  current = c;
+  document.querySelectorAll('.row.sel').forEach(r => r.classList.remove('sel'));
+  document.querySelector(`.row[data-id="${id}"]`)?.classList.add('sel');
+  $('#dTitle').textContent = c.contact_name || fmtNum(c.phone_number);
+  $('#dSub').textContent = new Date(c.started_at).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' });
+  $('#dBody').innerHTML = `
+    ${c.recording_url ? `<audio controls preload="none" src="${esc(c.recording_url)}"></audio>` : ''}
+    <dl class="facts">
+      <dt>Number</dt><dd>${esc(c.phone_number)}</dd>
+      <dt>Direction</dt><dd>${c.direction}</dd>
+      <dt>Outcome</dt><dd>${c.status}</dd>
+      <dt>Duration</dt><dd>${fmtDur(c.duration_sec)}</dd>
+      <dt>Source</dt><dd>${c.source}${c.staff ? ' · answered by ' + esc(c.staff) : ''}</dd>
+    </dl>
+    <div class="two">
+      <div class="field"><label>Contact name</label><input id="eName" value="${esc(c.contact_name)}" placeholder="Who is this?"></div>
+      <div class="field"><label>Company</label><input id="eCo" value="${esc(c.contact_company)}"></div>
+    </div>
+    <div class="two">
+      <div class="field"><label>Category</label><select id="eCat">${CATS.map(x => `<option ${x === c.category ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="field"><label>Handled by (staff)</label><input id="eStaff" value="${esc(c.staff)}"></div>
+    </div>
+    <div class="field"><label>One-line summary</label><input id="eSum" value="${esc(c.summary)}" placeholder="e.g. Asked for quote on 20 units"></div>
+    <div class="field"><label>Notes / important details</label><textarea id="eNotes" placeholder="Amounts, promises made, order numbers, next steps…">${esc(c.notes)}</textarea></div>
+    <div class="two">
+      <div class="field"><label>Follow up on</label><input id="eFu" type="date" value="${esc(c.follow_up)}"></div>
+      <div class="field"><label>&nbsp;</label>
+        <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="eFuDone" style="width:auto" ${c.follow_up_done ? 'checked' : ''}> Follow-up done</label></div>
+    </div>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="eImp" ${c.important ? 'checked' : ''}> ★ Mark as important</label>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:14px"><input type="checkbox" id="eWork" ${c.is_work ? 'checked' : ''}> Work call</label>
+    ${c.history.length ? `<div class="field"><label>Earlier calls with this number (${c.history.length})</label><div class="hist">
+      ${c.history.map(h => `<div onclick="openCall(${h.id})"><span class="time">${h.started_at.slice(0, 16).replace('T', ' ')}</span>
+        <span>${h.direction === 'incoming' ? '↙' : '↗'} ${h.status}</span><span>${fmtDur(h.duration_sec)}</span>
+        <span class="note">${esc(h.summary)}</span></div>`).join('')}</div></div>` : ''}`;
+  $('#drawer').classList.add('open');
+}
+function closeDrawer() { $('#drawer').classList.remove('open'); current = null; }
+document.addEventListener('keydown', e => e.key === 'Escape' && closeDrawer());
+
+async function saveCall() {
+  if (!current) return;
+  const body = { contact_name: $('#eName').value, contact_company: $('#eCo').value, category: $('#eCat').value,
+    staff: $('#eStaff').value, summary: $('#eSum').value, notes: $('#eNotes').value, follow_up: $('#eFu').value,
+    follow_up_done: $('#eFuDone').checked ? 1 : 0, important: $('#eImp').checked ? 1 : 0, is_work: $('#eWork').checked ? 1 : 0 };
+  const c = await (await fetch('/api/calls/' + current.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const row = document.querySelector(`.row[data-id="${c.id}"]`);
+  if (row) { row.outerHTML = rowHtml(c); document.querySelector(`.row[data-id="${c.id}"]`).classList.add('sel'); }
+  $('#saved').classList.add('show'); setTimeout(() => $('#saved').classList.remove('show'), 1500);
+  loadStats();
+}
+async function deleteCall() {
+  if (!current || !confirm('Delete this call record permanently?')) return;
+  await fetch('/api/calls/' + current.id, { method: 'DELETE' });
+  closeDrawer(); refresh();
+}
+
+/* ---------- phone setup ---------- */
+const copyable = v => `<div style="display:flex;gap:6px;margin-bottom:4px"><input readonly value="${esc(v)}" style="flex:1;font-family:monospace">
+  <button onclick="navigator.clipboard.writeText(this.previousElementSibling.value);this.textContent='Copied'">Copy</button></div>`;
+async function openSetup() {
+  const s = await (await fetch('/api/setup')).json();
+  $('#sAddr').innerHTML = s.addresses.length ? s.addresses.map(copyable).join('') : '<i>No network found</i>';
+  $('#sPubWrap').style.display = s.public_url ? '' : 'none';
+  $('#sPub').innerHTML = s.public_url ? copyable(s.public_url) : '';
+  $('#sKey').innerHTML = copyable(s.key);
+  $('#setupDlg').showModal();
+}
+
+/* ---------- add / import / export ---------- */
+function openAdd() {
+  const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  $('#aTime').value = d.toISOString().slice(0, 16); $('#addDlg').showModal();
+}
+async function submitAdd() {
+  if (!$('#aNum').value.trim()) return alert('Enter a phone number');
+  const body = { phone_number: $('#aNum').value, started_at: $('#aTime').value, duration_sec: Math.round(+$('#aDur').value * 60),
+    direction: $('#aDir').value, status: $('#aStatus').value, summary: $('#aSum').value };
+  const c = await (await fetch('/api/calls', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  $('#addDlg').close(); refresh(); setTimeout(() => openCall(c.id), 300);
+}
+async function importCsv(input) {
+  const f = input.files[0]; if (!f) return;
+  const r = await (await fetch('/api/import', { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: await f.text() })).json();
+  alert(`Imported ${r.imported} calls`); input.value = ''; refresh();
+}
+function exportCsv() { location.href = '/api/export.csv?' + params(); }
+
+(async () => {
+  const m = await (await fetch('/api/meta')).json();
+  CATS = m.categories; $('#bizNum').textContent = m.business_number;
+  $('#fCat').insertAdjacentHTML('beforeend', CATS.map(c => `<option>${c}</option>`).join(''));
+  refresh();
+})();
+</script>
+</body>
+</html>

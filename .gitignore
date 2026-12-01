@@ -1,0 +1,18 @@
+# private data: never commit
+calls.db
+calls.db-*
+config.json
+*.log
+*.jks
+*.keystore
+
+# build output
+node_modules/
+dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+__pycache__/
+*.pyc
+.idea/
