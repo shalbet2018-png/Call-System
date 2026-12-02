@@ -144,6 +144,7 @@ object CallSync {
         val p = Prefs.of(ctx)
         if (!p.getBoolean("upload_rec", true) || !Recordings.hasPermission(ctx)) return 0
         val done = HashSet(p.getStringSet("rec_done", emptySet()).orEmpty())
+        val usedFiles = HashSet(p.getStringSet("rec_files", emptySet()).orEmpty())  // one file, one call
         val sim = p.getString("sim", "").orEmpty()
         val from = maxOf(p.getLong("since", 0L), System.currentTimeMillis() - 48 * 3600 * 1000L)
         var uploaded = 0
@@ -158,21 +159,31 @@ object CallSync {
                 val id = c.getLong(0).toString()
                 if (id in done) continue
                 if (sim.isNotEmpty() && c.getString(4).orEmpty() != sim) continue
-                val rec = Recordings.find(ctx, c.getString(1).orEmpty(), c.getLong(2), c.getLong(3)) ?: continue
+                val rec = Recordings.find(ctx, c.getString(1).orEmpty(), c.getLong(2), c.getLong(3), usedFiles)
+                    ?: continue
                 val url = "$base/webhook/recording?key=${URLEncoder.encode(key, "UTF-8")}" +
                     "&device=${Prefs.deviceId(ctx)}&id=$id&ext=${Recordings.extension(rec)}"
                 try {
                     upload(ctx, url, rec)
                     done.add(id)
+                    usedFiles.add(rec.mediaId)
                     uploaded++
                 } catch (e: HttpError) {
-                    if (e.code != 404) throw e  // 404: server hasn't got this call yet, try next time
+                    when (e.code) {
+                        404 -> {}                               // server hasn't got this call yet: next time
+                        409 -> usedFiles.add(rec.mediaId)       // file already belongs to another call
+                        else -> throw e
+                    }
                 }
             }
         }
         // keep the remembered list small: newest 500 call ids
         val trimmed = done.sortedByDescending { it.toLongOrNull() ?: 0L }.take(500).toSet()
-        p.edit().putStringSet("rec_done", HashSet(trimmed)).apply()
+        val trimmedFiles = usedFiles.sortedByDescending { it.toLongOrNull() ?: 0L }.take(500).toSet()
+        p.edit()
+            .putStringSet("rec_done", HashSet(trimmed))
+            .putStringSet("rec_files", HashSet(trimmedFiles))
+            .apply()
         return uploaded
     }
 

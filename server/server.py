@@ -14,6 +14,7 @@ Run:   python server.py        then open http://localhost:8080
 """
 import base64
 import csv
+import filecmp
 import hmac
 import io
 import json
@@ -758,7 +759,7 @@ class Handler(BaseHTTPRequestHandler):
             self.rfile.read(n)
             return self.send(404, {"error": "call not synced yet"})
         ext = re.sub(r"[^a-z0-9]", "", g("ext").lower())[:5] or "m4a"
-        fname = f"call{row['id']}_{datetime.now():%Y%m%d%H%M%S}.{ext}"
+        fname = f"call{row['id']}_{datetime.now():%Y%m%d%H%M%S}_{os.urandom(3).hex()}.{ext}"
         tmp = os.path.join(REC_DIR, fname + ".part")
         left = n
         with open(tmp, "wb") as f:
@@ -771,12 +772,20 @@ class Handler(BaseHTTPRequestHandler):
         if left:
             os.remove(tmp)
             return self.send(400, {"error": "upload cut off"})
+        # the same audio file must never end up on two different calls
+        for other in os.listdir(REC_DIR):
+            p = os.path.join(REC_DIR, other)
+            if other.endswith(".part") or other.startswith(f"call{row['id']}_") or os.path.getsize(p) != n:
+                continue
+            if filecmp.cmp(p, tmp, shallow=False):
+                os.remove(tmp)
+                return self.send(409, {"error": "this recording already belongs to another call", "file": other})
         os.replace(tmp, os.path.join(REC_DIR, fname))
         old = row["recording_url"]
         with DB_LOCK, db() as c:
             c.execute("UPDATE calls SET recording_url=?, updated_at=datetime('now','localtime') WHERE id=?",
                       (f"/recordings/{fname}", row["id"]))
-        if old.startswith("/recordings/"):  # replaced an earlier upload
+        if old.startswith("/recordings/") and os.path.basename(old) != fname:  # replaced an earlier upload
             try:
                 os.remove(os.path.join(REC_DIR, os.path.basename(old)))
             except OSError:

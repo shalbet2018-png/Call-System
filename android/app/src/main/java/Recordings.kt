@@ -15,7 +15,7 @@ import kotlin.math.abs
  * have their own recorder that saves files we can read and upload.
  */
 object Recordings {
-    data class Found(val uri: Uri, val name: String, val size: Long, val mime: String?)
+    data class Found(val mediaId: String, val uri: Uri, val name: String, val size: Long, val mime: String?)
 
     private val CALL_WORDS = listOf("call", "record", "rec_", "voicecall", "phonerecord")
     private val SKIP_WORDS = listOf("whatsapp", "telegram", "voice notes", "voicenotes", "ringtone", "notification")
@@ -26,13 +26,17 @@ object Recordings {
 
     fun hasPermission(ctx: Context) = ctx.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    /** Best matching recording for a call that started at [startMs] and lasted [durationSec]. */
-    fun find(ctx: Context, number: String, startMs: Long, durationSec: Long): Found? {
+    /**
+     * Best matching recording for a call that started at [startMs] and lasted [durationSec].
+     * The file must be created around the call's start and finished soon after it ends,
+     * and files already given to another call ([used]) are skipped.
+     */
+    fun find(ctx: Context, number: String, startMs: Long, durationSec: Long, used: Set<String>): Found? {
         if (!hasPermission(ctx)) return null
         val startS = startMs / 1000
         val endS = startS + durationSec
-        val from = startS - 60
-        val to = endS + 600
+        val from = startS - 15
+        val to = endS + 180
         val pathCol = if (Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.RELATIVE_PATH
         else @Suppress("DEPRECATION") MediaStore.MediaColumns.DATA
         val proj = arrayOf(
@@ -48,10 +52,14 @@ object Recordings {
         var bestScore = Long.MAX_VALUE
         ctx.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, proj, sel, args, null)?.use { c ->
             while (c.moveToNext()) {
+                val mediaId = c.getLong(0).toString()
+                if (mediaId in used) continue
                 val name = c.getString(1).orEmpty()
                 val added = c.getLong(2)
                 val modified = c.getLong(3)
                 val size = c.getLong(4)
+                // started during this call (not minutes later) and finished by shortly after it
+                if (added !in from..to || modified < startS || modified > to) continue
                 val where = (c.getString(6).orEmpty() + "/" + name).lowercase()
                 if (size <= 0 || nowS - modified < 5) continue          // empty, or still being written
                 if (SKIP_WORDS.any { it in where }) continue
@@ -63,6 +71,7 @@ object Recordings {
                 if (score < bestScore) {
                     bestScore = score
                     best = Found(
+                        mediaId,
                         ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)),
                         name, size, c.getString(5)
                     )
