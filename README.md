@@ -51,8 +51,20 @@ After each answered call, the app finds the recorder's file and uploads it. It l
 
 Recordings are stored in `%APPDATA%\Call System\data\recordings\`. Deleting a call deletes its recording too. Some recorders save `.amr` files, which the app can't play: use **Download** and open them in a media player.
 
-### Syncing away from the office (optional)
-To sync over mobile data anywhere, give the PC a public address with Cloudflare Tunnel. Then add `"public_url": "https://calls.example.co.ke"` to the config file (tray → *Open data folder* → `config.json`) and use that address on the phone.
+### Away from the office Wi-Fi
+**Nothing is lost when the phone is away.** Calls stay in the phone's call log and are sent as soon as the phone is back on the office Wi-Fi. Recordings are picked up if the phone is back within **2 days**. The office PC must be on, with Call System running.
+
+To sync **live from anywhere** (over mobile data), use one of these:
+- **Tailscale (recommended, free, no domain needed):**
+  1. Install Tailscale on the office PC and on the business phone, and sign in to the **same** Tailscale account on both.
+  2. In the phone's Tailscale app, turn on **Always-on VPN**.
+  3. On the phone, set Call System's server address to the PC's Tailscale address, e.g. `http://100.x.y.z:8080` (shown in the Tailscale app). This address works both in the office and away.
+
+  Nothing is exposed to the public internet.
+- **Cloudflare Tunnel:** gives the PC a public HTTPS address such as `https://calls.yourbusiness.co.ke`, but needs a domain. Add `"public_url": "<that address>"` to `config.json` (tray → *Open data folder*) and use it on the phone.
+
+### Deleting calls
+Deleting a call in the dashboard also deletes its recording. The PC remembers deleted calls, so the phone app can't add them back when it re-sends recent calls.
 
 ## Where the data lives
 Everything is stored in `%APPDATA%\Call System\data\`:

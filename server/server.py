@@ -98,6 +98,12 @@ CREATE TABLE IF NOT EXISTS calls (
 );
 CREATE INDEX IF NOT EXISTS idx_calls_started ON calls(started_at);
 CREATE INDEX IF NOT EXISTS idx_calls_number  ON calls(phone_number);
+-- calls deleted in the dashboard: the phone re-sends recent calls, so remember not to re-add them
+CREATE TABLE IF NOT EXISTS deleted_calls (
+    external_id  TEXT PRIMARY KEY,
+    phone_number TEXT,
+    started_at   TEXT
+);
 CREATE TABLE IF NOT EXISTS contacts (
     phone_number TEXT PRIMARY KEY,
     name         TEXT DEFAULT '',
@@ -489,6 +495,10 @@ def android_batch(data):
         save_contact_name(number, e.get("name", ""))
         t0 = datetime.strptime(when, "%Y-%m-%dT%H:%M:%S")
         with DB_LOCK, db() as c:
+            # deleted on purpose (any install of the app, same number and second): don't bring it back
+            if c.execute("""SELECT 1 FROM deleted_calls WHERE external_id=?
+                            OR (phone_number=? AND started_at=?)""", (ext, number, when)).fetchone():
+                continue
             if c.execute("SELECT 1 FROM calls WHERE external_id=?", (ext,)).fetchone():
                 c.execute("UPDATE calls SET duration_sec=?, status=? WHERE external_id=?", (duration, status, ext))
                 saved += 1
@@ -731,7 +741,11 @@ class Handler(BaseHTTPRequestHandler):
         if not m:
             return self.send(404, {"error": "not found"})
         with DB_LOCK, db() as c:
-            r = c.execute("SELECT recording_url FROM calls WHERE id=?", (int(m.group(1)),)).fetchone()
+            r = c.execute("SELECT recording_url, external_id, phone_number, started_at FROM calls WHERE id=?",
+                          (int(m.group(1)),)).fetchone()
+            if r and r["external_id"]:
+                c.execute("INSERT OR IGNORE INTO deleted_calls VALUES (?,?,?)",
+                          (r["external_id"], r["phone_number"], r["started_at"]))
             c.execute("DELETE FROM calls WHERE id=?", (int(m.group(1)),))
         if r and r[0].startswith("/recordings/"):
             try:
@@ -757,6 +771,10 @@ class Handler(BaseHTTPRequestHandler):
             row = c.execute("SELECT id, recording_url FROM calls WHERE external_id=?", (ext_id,)).fetchone()
         if not row:
             self.rfile.read(n)
+            with DB_LOCK, db() as c:
+                gone = c.execute("SELECT 1 FROM deleted_calls WHERE external_id=?", (ext_id,)).fetchone()
+            if gone:  # 409 tells the phone to stop offering this recording
+                return self.send(409, {"error": "call was deleted"})
             return self.send(404, {"error": "call not synced yet"})
         ext = re.sub(r"[^a-z0-9]", "", g("ext").lower())[:5] or "m4a"
         fname = f"call{row['id']}_{datetime.now():%Y%m%d%H%M%S}_{os.urandom(3).hex()}.{ext}"
