@@ -259,9 +259,14 @@ def build_filters(qs):
         where.append("calls.recording_url <> ''")
     if g("q"):
         like = f"%{g('q')}%"
+        # "0712 345 678", "254712..." and "+254712..." all find the same number
+        digits = re.sub(r"\D", "", g("q"))
+        if len(digits) >= 4 and re.fullmatch(r"[\d\s+()-]+", g("q")):
+            digits = re.sub(r"^(254|0)", "", digits) or digits
+        num_like = f"%{digits}%" if len(digits) >= 4 else like
         where.append("""(calls.phone_number LIKE ? OR calls.notes LIKE ? OR calls.summary LIKE ?
                        OR calls.staff LIKE ? OR contacts.name LIKE ? OR contacts.company LIKE ?)""")
-        args += [like] * 6
+        args += [num_like] + [like] * 5
     return (" WHERE " + " AND ".join(where)) if where else "", args
 
 
@@ -485,6 +490,14 @@ def android_batch(data):
         with DB_LOCK, db() as c:
             if c.execute("SELECT 1 FROM calls WHERE external_id=?", (ext,)).fetchone():
                 c.execute("UPDATE calls SET duration_sec=?, status=? WHERE external_id=?", (duration, status, ext))
+                saved += 1
+                continue
+            # same call sent before by an earlier install of the app (reinstalling gives a new device id)
+            same = c.execute("""SELECT id FROM calls WHERE source='android' AND phone_number=? AND started_at=?
+                                AND direction=?""", (number, when, direction)).fetchone()
+            if same:
+                c.execute("UPDATE calls SET external_id=?, duration_sec=?, status=? WHERE id=?",
+                          (ext, duration, status, same["id"]))
                 saved += 1
                 continue
             # same call already reported another way (MacroDroid/CSV): upgrade it with exact data
