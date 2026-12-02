@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <!-- know when a call ends (to sync right away) and list the SIM cards -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- read the recordings saved by the phone's built-in call recorder -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

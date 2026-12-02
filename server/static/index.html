@@ -105,6 +105,7 @@
     <span class="chip on" data-f="work">Work only</span>
     <span class="chip" data-f="important">★ Important</span>
     <span class="chip" data-f="followup">Needs follow-up</span>
+    <span class="chip" data-f="recorded">🎙 Recorded</span>
     <button onclick="resetFilters()">Reset</button>
   </div>
 </header>
@@ -250,7 +251,10 @@ async function openCall(id) {
   $('#dTitle').textContent = c.contact_name || fmtNum(c.phone_number);
   $('#dSub').textContent = new Date(c.started_at).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' });
   $('#dBody').innerHTML = `
-    ${c.recording_url ? `<audio controls preload="none" src="${esc(c.recording_url)}"></audio>` : ''}
+    ${c.recording_url ? `<audio controls preload="metadata" src="${esc(c.recording_url)}"></audio>
+      ${c.recording_url.startsWith('/recordings/') ? `<div style="margin:-6px 0 12px;font-size:13px"><a href="${esc(c.recording_url)}?download=1" style="color:var(--accent)">⬇ Download recording</a>
+        <span style="color:var(--muted)"> · if it won't play here, open the download in a media player</span></div>` : ''}`
+      : (c.duration_sec > 0 && c.source === 'android' ? '<p style="color:var(--muted);font-size:13px;margin-top:0">🎙 No recording received for this call yet.</p>' : '')}
     <dl class="facts">
       <dt>Number</dt><dd>${esc(c.phone_number)}</dd>
       <dt>Direction</dt><dd>${c.direction}</dd>

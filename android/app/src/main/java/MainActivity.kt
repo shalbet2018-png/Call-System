@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var simSpinner: Spinner
     private lateinit var sinceBtn: Button
     private lateinit var recent: LinearLayout
+    private lateinit var uploadRec: CheckBox
     private var sims: List<Sim> = emptyList()
     private var since = 0L
 
@@ -70,6 +72,13 @@ class MainActivity : Activity() {
         root.addView(sinceBtn)
         updateSinceText()
 
+        uploadRec = CheckBox(this).apply {
+            text = "Upload call recordings (turn on auto-record in your phone's dialer settings)"
+            isChecked = p.getBoolean("upload_rec", true)
+            setPadding(0, dp(10), 0, 0)
+        }
+        root.addView(uploadRec)
+
         root.addView(row(
             button("Save & test", primary = true) { save(); test() },
             button("Sync now") { save(); syncNow() },
@@ -93,7 +102,7 @@ class MainActivity : Activity() {
     }
 
     private fun askPermissions() {
-        val need = arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE)
+        val need = arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE, Recordings.permission)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), 1)
     }
@@ -119,7 +128,9 @@ class MainActivity : Activity() {
             else -> {
                 val ok = p.getLong("last_ok", 0L)
                 "✓ ${p.getString("last_result", "Waiting for first sync")}" +
-                    if (ok > 0) "\nLast successful sync: ${df.format(Date(ok))}" else ""
+                    (if (ok > 0) "\nLast successful sync: ${df.format(Date(ok))}" else "") +
+                    (if (uploadRec.isChecked && !Recordings.hasPermission(this))
+                        "\n⚠ Allow access to audio files so recordings can be uploaded" else "")
             }
         }
         status.setBackgroundColor(if (CallSync.hasPermission(this) && !p.getString("url", "").isNullOrEmpty()) green else Color.rgb(183, 121, 31))
@@ -132,10 +143,11 @@ class MainActivity : Activity() {
         val p = Prefs.of(this)
         val lastSynced = p.getLong("last_synced", 0L)
         val sim = p.getString("sim", "").orEmpty()
+        val recDone = p.getStringSet("rec_done", emptySet()).orEmpty()
         contentResolver.query(
             CallLog.Calls.CONTENT_URI,
             arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DURATION,
-                CallLog.Calls.DATE, CallLog.Calls.PHONE_ACCOUNT_ID),
+                CallLog.Calls.DATE, CallLog.Calls.PHONE_ACCOUNT_ID, CallLog.Calls._ID),
             null, null, "${CallLog.Calls.DATE} DESC"
         )?.use { c ->
             var shown = 0
@@ -150,7 +162,7 @@ class MainActivity : Activity() {
                     date < since -> "not sent (before start date)"
                     date <= lastSynced -> "✓ synced"
                     else -> "waiting to sync"
-                }
+                } + if (c.getLong(6).toString() in recDone) " · 🎙 recording sent" else ""
                 recent.addView(TextView(this).apply {
                     text = "$icon  $who\n     ${df.format(Date(date))} · ${if (dur > 0) "${dur / 60}m ${dur % 60}s" else "no answer"} · $synced"
                     textSize = 14f
@@ -170,6 +182,7 @@ class MainActivity : Activity() {
             .putString("staff", staff.text.toString().trim())
             .putString("sim", if (sel <= 0) "" else sims.getOrNull(sel - 1)?.accountId.orEmpty())
             .putLong("since", since)
+            .putBoolean("upload_rec", uploadRec.isChecked)
             .apply()
         url.setText(Prefs.cleanUrl(url.text.toString()))
     }

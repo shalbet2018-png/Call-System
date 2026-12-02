@@ -127,12 +127,73 @@ object CallSync {
             post("$base/webhook/android?key=${URLEncoder.encode(key, "UTF-8")}", body.toString())
             sent += chunk.size
         }
+        p.edit().putLong("last_synced", newest).apply()
+
+        val recs = uploadRecordings(ctx, base, key)
+        var msg = if (sent == 0) "Up to date" else "Sent $sent call(s)"
+        if (recs > 0) msg += " · 🎙 $recs recording(s)"
         p.edit()
-            .putLong("last_synced", newest)
             .putLong("last_ok", System.currentTimeMillis())
-            .putString("last_result", if (sent == 0) "Up to date" else "Sent $sent call(s)")
+            .putString("last_result", msg)
             .apply()
-        return if (sent == 0) "Up to date" else "Sent $sent call(s)"
+        return msg
+    }
+
+    /** Uploads the built-in recorder's file for each answered call of the last 2 days not yet uploaded. */
+    fun uploadRecordings(ctx: Context, base: String, key: String): Int {
+        val p = Prefs.of(ctx)
+        if (!p.getBoolean("upload_rec", true) || !Recordings.hasPermission(ctx)) return 0
+        val done = HashSet(p.getStringSet("rec_done", emptySet()).orEmpty())
+        val sim = p.getString("sim", "").orEmpty()
+        val from = maxOf(p.getLong("since", 0L), System.currentTimeMillis() - 48 * 3600 * 1000L)
+        var uploaded = 0
+        ctx.contentResolver.query(
+            CallLog.Calls.CONTENT_URI,
+            arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION,
+                CallLog.Calls.PHONE_ACCOUNT_ID),
+            "${CallLog.Calls.DATE} > ? AND ${CallLog.Calls.DURATION} > 0", arrayOf(from.toString()),
+            "${CallLog.Calls.DATE} DESC"
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0).toString()
+                if (id in done) continue
+                if (sim.isNotEmpty() && c.getString(4).orEmpty() != sim) continue
+                val rec = Recordings.find(ctx, c.getString(1).orEmpty(), c.getLong(2), c.getLong(3)) ?: continue
+                val url = "$base/webhook/recording?key=${URLEncoder.encode(key, "UTF-8")}" +
+                    "&device=${Prefs.deviceId(ctx)}&id=$id&ext=${Recordings.extension(rec)}"
+                try {
+                    upload(ctx, url, rec)
+                    done.add(id)
+                    uploaded++
+                } catch (e: HttpError) {
+                    if (e.code != 404) throw e  // 404: server hasn't got this call yet, try next time
+                }
+            }
+        }
+        // keep the remembered list small: newest 500 call ids
+        val trimmed = done.sortedByDescending { it.toLongOrNull() ?: 0L }.take(500).toSet()
+        p.edit().putStringSet("rec_done", HashSet(trimmed)).apply()
+        return uploaded
+    }
+
+    private fun upload(ctx: Context, url: String, rec: Recordings.Found) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 120_000
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(rec.size)
+            conn.setRequestProperty("Content-Type", rec.mime ?: "application/octet-stream")
+            ctx.contentResolver.openInputStream(rec.uri)?.use { input ->
+                conn.outputStream.use { input.copyTo(it, 64 * 1024) }
+            } ?: throw IOException("can't open ${rec.name}")
+            val code = conn.responseCode
+            if (code !in 200..299) throw HttpError(code)
+            conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     /** Checks the address and key. */
@@ -184,6 +245,12 @@ object CallSync {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("sync-now", ExistingWorkPolicy.REPLACE, req)
+        // second pass a bit later: some recorders finish saving the audio file after a delay
+        val later = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(net)
+            .setInitialDelay(90, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork("sync-later", ExistingWorkPolicy.REPLACE, later)
     }
 }
 

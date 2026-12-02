@@ -17,6 +17,7 @@ import csv
 import hmac
 import io
 import json
+import mimetypes
 import os
 import re
 import sqlite3
@@ -59,6 +60,12 @@ def load_config():
 
 CFG = load_config()
 DB_PATH = os.path.join(DATA_DIR, CFG["db_file"])
+REC_DIR = os.path.join(DATA_DIR, "recordings")  # uploaded call audio
+os.makedirs(REC_DIR, exist_ok=True)
+MAX_RECORDING = 200 * 1024 * 1024
+for _ext, _type in {".m4a": "audio/mp4", ".aac": "audio/aac", ".amr": "audio/amr", ".3gp": "audio/3gpp",
+                    ".ogg": "audio/ogg", ".opus": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav"}.items():
+    mimetypes.add_type(_type, _ext)
 DB_LOCK = threading.Lock()
 
 CATEGORIES = ["Uncategorised", "Sales / Enquiry", "Customer Support", "Supplier",
@@ -246,6 +253,8 @@ def build_filters(qs):
         where.append("calls.follow_up <> '' AND calls.follow_up_done = 0")
     if g("work") == "1":
         where.append("calls.is_work = 1")
+    if g("recorded") == "1":
+        where.append("calls.recording_url <> ''")
     if g("q"):
         like = f"%{g('q')}%"
         where.append("""(calls.phone_number LIKE ? OR calls.notes LIKE ? OR calls.summary LIKE ?
@@ -632,6 +641,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "public_url": CFG.get("public_url", "")})
         if u.path == "/api/meta":
             return self.send(200, {"categories": CATEGORIES, "business_number": CFG["business_number"]})
+        if u.path.startswith("/recordings/"):
+            return self.serve_recording(u.path[len("/recordings/"):])
         if u.path == "/api/export.csv":
             return self.send(200, export_csv(qs), "text/csv",
                              {"Content-Disposition": f'attachment; filename="calls-{datetime.now():%Y%m%d}.csv"'})
@@ -654,6 +665,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/webhook/africastalking":
             form = parse_qs(self.body())
             return self.send(200, africastalking_response(form), "application/xml")
+        if u.path == "/webhook/recording":
+            return self.receive_recording(qs)
         if u.path == "/webhook/android":
             data = self.json_body()
             if not self.key_ok(qs, data):
@@ -702,8 +715,94 @@ class Handler(BaseHTTPRequestHandler):
         if not m:
             return self.send(404, {"error": "not found"})
         with DB_LOCK, db() as c:
+            r = c.execute("SELECT recording_url FROM calls WHERE id=?", (int(m.group(1)),)).fetchone()
             c.execute("DELETE FROM calls WHERE id=?", (int(m.group(1)),))
+        if r and r[0].startswith("/recordings/"):
+            try:
+                os.remove(os.path.join(REC_DIR, os.path.basename(r[0])))
+            except OSError:
+                pass
         self.send(200, {"ok": True})
+
+    # ------------------------------------------------------------ recordings
+    def receive_recording(self, qs):
+        """Phone uploads the audio file for a call it already synced (raw bytes in the body)."""
+        g = lambda k: (qs.get(k) or [""])[0]
+        n = int(self.headers.get("Content-Length") or 0)
+        if not self.key_ok(qs):
+            self.rfile.read(n)
+            return self.send(403, {"error": "bad key"})
+        if n <= 0 or n > MAX_RECORDING:
+            self.rfile.read(min(n, MAX_RECORDING))
+            self.close_connection = True
+            return self.send(413, {"error": "empty or too large"})
+        ext_id = f"android:{g('device')[:64]}:{g('id')}"
+        with DB_LOCK, db() as c:
+            row = c.execute("SELECT id, recording_url FROM calls WHERE external_id=?", (ext_id,)).fetchone()
+        if not row:
+            self.rfile.read(n)
+            return self.send(404, {"error": "call not synced yet"})
+        ext = re.sub(r"[^a-z0-9]", "", g("ext").lower())[:5] or "m4a"
+        fname = f"call{row['id']}_{datetime.now():%Y%m%d%H%M%S}.{ext}"
+        tmp = os.path.join(REC_DIR, fname + ".part")
+        left = n
+        with open(tmp, "wb") as f:
+            while left:
+                chunk = self.rfile.read(min(65536, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            os.remove(tmp)
+            return self.send(400, {"error": "upload cut off"})
+        os.replace(tmp, os.path.join(REC_DIR, fname))
+        old = row["recording_url"]
+        with DB_LOCK, db() as c:
+            c.execute("UPDATE calls SET recording_url=?, updated_at=datetime('now','localtime') WHERE id=?",
+                      (f"/recordings/{fname}", row["id"]))
+        if old.startswith("/recordings/"):  # replaced an earlier upload
+            try:
+                os.remove(os.path.join(REC_DIR, os.path.basename(old)))
+            except OSError:
+                pass
+        return self.send(200, {"ok": True, "call": row["id"], "file": fname})
+
+    def serve_recording(self, name):
+        """Plays a stored recording; supports Range so the player can seek."""
+        path = os.path.join(REC_DIR, os.path.basename(name))
+        if not os.path.isfile(path):
+            return self.send(404, {"error": "not found"})
+        size = os.path.getsize(path)
+        ctype = mimetypes.guess_type(path)[0] or "audio/mpeg"
+        start, end = 0, size - 1
+        m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if "download" in urlparse(self.path).query:
+            self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(path)}"')
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(65536, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
 
 
 if __name__ == "__main__":

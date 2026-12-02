@@ -42,12 +42,22 @@ The Windows app needs **Python 3** installed on the PC (python.org; tick "Add to
 
 From then on, every call is sent a few seconds after hang-up. If the phone is away from the office Wi-Fi, calls wait on the phone and are sent when it reconnects. The phone also checks every 15 minutes, and nothing is duplicated.
 
+### Call recordings
+Android doesn't let ordinary apps record calls, so Call System uses the phone's **built-in call recorder** instead. Tecno, Infinix, itel, Samsung, Xiaomi, Oppo and others have one.
+1. In the phone's dialer: ⋮ → **Settings** → **Call recording** → turn on **auto-record all calls**.
+2. In the Call System app, keep **Upload call recordings** ticked, and allow access to **audio files**.
+
+After each answered call, the app finds the recorder's file and uploads it. It looks for files saved around the call's time in a folder named like "Call"/"Record", or with the caller's number in the file name. Each recorded call then gets a ▶ player and a download link, and the **🎙 Recorded** filter lists them.
+
+Recordings are stored in `%APPDATA%\Call System\data\recordings\`. Deleting a call deletes its recording too. Some recorders save `.amr` files, which the app can't play: use **Download** and open them in a media player.
+
 ### Syncing away from the office (optional)
 To sync over mobile data anywhere, give the PC a public address with Cloudflare Tunnel. Then add `"public_url": "https://calls.example.co.ke"` to the config file (tray → *Open data folder* → `config.json`) and use that address on the phone.
 
 ## Where the data lives
 Everything is stored in `%APPDATA%\Call System\data\`:
 - `calls.db`: all calls and notes. **Back this up.**
+- `recordings\`: call audio uploaded from the phone. **Back this up too.**
 - `config.json`: the sync key and the dashboard login. It's private and is never put on GitHub.
 
 ## Development
@@ -69,4 +79,4 @@ The workflow uses them automatically.
 Call logs are personal data:
 - Only staff who need the dashboard should have its login.
 - Delete records you no longer need.
-- The apps don't record call audio.
+- If you upload recordings, tell callers that calls are recorded. A line in your greeting is enough.
