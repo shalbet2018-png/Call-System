@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var sinceBtn: Button
     private lateinit var recent: LinearLayout
     private lateinit var uploadRec: CheckBox
+    private lateinit var scroll: ScrollView
     private var sims: List<Sim> = emptyList()
     private var since = 0L
 
@@ -91,7 +93,8 @@ class MainActivity : Activity() {
         recent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(recent)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        scroll = ScrollView(this).apply { addView(root) }
+        setContentView(scroll)
         askPermissions()
         CallSync.schedulePeriodic(this)
     }
@@ -187,24 +190,36 @@ class MainActivity : Activity() {
         url.setText(Prefs.cleanUrl(url.text.toString()))
     }
 
+    /** Results show in a pop-up as well as the banner, which may be scrolled out of view. */
+    private fun tell(msg: String) {
+        status.text = msg
+        scroll.smoothScrollTo(0, 0)
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
     private fun test() {
-        status.text = "Testing connection…"
         val u = Prefs.cleanUrl(url.text.toString())
         val k = key.text.toString().trim()
+        if (u.isEmpty() || k.isEmpty()) return tell("Enter the server address and sync key first")
+        tell("Testing connection…")
         Thread {
             val msg = CallSync.ping(u, k)
             runOnUiThread {
-                status.text = msg
+                tell(if (msg.contains("key is wrong"))
+                    "$msg. Check look-alike characters: l (L) vs 1, O vs 0, I (i) vs l" else msg)
                 if (msg.startsWith("Connected")) syncNow()
             }
         }.start()
     }
 
     private fun syncNow() {
-        status.text = "Syncing…"
+        tell("Syncing…")
         Thread {
             val msg = try { CallSync.run(this) } catch (e: Exception) { "Sync failed: ${e.message}" }
-            runOnUiThread { refresh(); if (msg.startsWith("Sync failed")) status.text = msg }
+            runOnUiThread {
+                refresh()
+                if (msg.startsWith("Sync failed")) tell(msg) else Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
         }.start()
     }
 

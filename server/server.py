@@ -49,8 +49,10 @@ DEFAULT_CONFIG = {
 def load_config():
     if not os.path.exists(CONFIG_PATH):
         import secrets  # first run: generate a phone key and a dashboard password
-        first = {**DEFAULT_CONFIG, "webhook_key": secrets.token_urlsafe(24),
-                 "dashboard_users": {"admin": secrets.token_urlsafe(12)}}
+        # no look-alike characters (0/O, 1/l/I), grouped so people can type them from the screen
+        easy = "abcdefghjkmnpqrstuvwxyz23456789"
+        make = lambda groups: "-".join("".join(secrets.choice(easy) for _ in range(4)) for _ in range(groups))
+        first = {**DEFAULT_CONFIG, "webhook_key": make(6), "dashboard_users": {"admin": make(4)}}
         with open(CONFIG_PATH, "w") as f:
             json.dump(first, f, indent=2)
     with open(CONFIG_PATH) as f:
